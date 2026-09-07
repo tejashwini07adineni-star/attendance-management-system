@@ -14,6 +14,7 @@ import { Student } from '../models/Student';
 import { Faculty } from '../models/Faculty';
 import { User } from '../models/User';
 import { AttendanceSession } from '../models/AttendanceSession';
+import { ClassSchedule, DayOfWeek } from '../models/ClassSchedule';
 import { createAuditLog } from '../utils/audit';
 
 const router = Router();
@@ -680,6 +681,19 @@ router.get('/dashboard/faculty', authenticate, authorize('FACULTY', 'HOD'), asyn
       relations: ['subject', 'section', 'section.department'],
     });
 
+    const studentRepo = AppDataSource.getRepository(Student);
+    const assignmentsWithCount = await Promise.all(
+      assignments.map(async (a) => {
+        const enrolledCount = await studentRepo.count({
+          where: { section_id: a.section_id, status: 'ACTIVE' as any },
+        });
+        return {
+          ...a,
+          enrolledCount,
+        };
+      })
+    );
+
     const activeSessions = await AppDataSource.getRepository(AttendanceSession).find({
       where: { faculty_id: faculty.id, status: 'ACTIVE' as any },
       relations: ['subject', 'section', 'classroom'],
@@ -697,7 +711,71 @@ router.get('/dashboard/faculty', authenticate, authorize('FACULTY', 'HOD'), asyn
       .orderBy('s.start_time', 'DESC')
       .getMany();
 
-    res.json({ faculty, assignments, activeSessions, todaySessions });
+    // Today's scheduled classes
+    const dayMap = [
+      DayOfWeek.SUNDAY,
+      DayOfWeek.MONDAY,
+      DayOfWeek.TUESDAY,
+      DayOfWeek.WEDNESDAY,
+      DayOfWeek.THURSDAY,
+      DayOfWeek.FRIDAY,
+      DayOfWeek.SATURDAY,
+    ];
+    const currentDay = dayMap[new Date().getDay()];
+
+    const scheduleRepo = AppDataSource.getRepository(ClassSchedule);
+    let schedules = await scheduleRepo.find({
+      where: {
+        faculty_id: faculty.id,
+        day_of_week: currentDay,
+      },
+      relations: ['subject', 'subject.department', 'section', 'section.department', 'classroom'],
+      order: { period: 'ASC' },
+    });
+
+    // Fallback if no classes today (e.g. weekend): show Monday schedule for testing
+    if (schedules.length === 0) {
+      schedules = await scheduleRepo.find({
+        where: {
+          faculty_id: faculty.id,
+          day_of_week: DayOfWeek.MONDAY,
+        },
+        relations: ['subject', 'subject.department', 'section', 'section.department', 'classroom'],
+        order: { period: 'ASC' },
+      });
+    }
+
+    const todaysSchedule = await Promise.all(
+      schedules.map(async (slot) => {
+        const enrolledCount = await studentRepo.count({
+          where: { section_id: slot.section_id, status: 'ACTIVE' as any },
+        });
+
+        const active = activeSessions.find(
+          (s) => s.subject_id === slot.subject_id && s.section_id === slot.section_id
+        );
+
+        const completed = todaySessions.find(
+          (s) => s.subject_id === slot.subject_id && s.section_id === slot.section_id && s.status !== 'ACTIVE'
+        );
+
+        return {
+          ...slot,
+          enrolledCount,
+          hasActiveSession: !!active,
+          activeSessionId: active?.id,
+          completedToday: !!completed,
+        };
+      })
+    );
+
+    res.json({
+      faculty,
+      assignments: assignmentsWithCount,
+      activeSessions,
+      todaySessions,
+      todaysSchedule,
+    });
   } catch (error: any) { res.status(500).json({ error: error.message }); }
 });
 
@@ -706,9 +784,20 @@ router.get('/dashboard/student', authenticate, authorize('STUDENT'), async (req:
     const studentRepo = AppDataSource.getRepository(Student);
     const student = await studentRepo.findOne({
       where: { user_id: req.user!.id },
-      relations: ['department', 'section'],
+      relations: ['department', 'section', 'user'],
     });
     if (!student) { res.status(404).json({ error: 'Profile not found.' }); return; }
+
+    const sanitizedStudent = {
+      ...student,
+      user: student.user ? {
+        id: student.user.id,
+        username: student.user.username,
+        role: student.user.role,
+        email: student.user.email,
+        status: student.user.status,
+      } : null,
+    };
 
     const records = await AppDataSource.getRepository(AttendanceRecord).find({
       where: { student_id: student.id },
@@ -770,7 +859,7 @@ router.get('/dashboard/student', authenticate, authorize('STUDENT'), async (req:
     const overallPercentage = totalClasses > 0 ? Math.round((totalPresent / totalClasses) * 100) : 0;
 
     res.json({
-      student,
+      student: sanitizedStudent,
       subjectAttendance,
       overallPercentage,
       totalClasses,

@@ -1,4 +1,12 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_BASE = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '/api' : 'https://attendance-management-system-jcxx.onrender.com/api');
+
+function getUrl(endpoint: string): string {
+  if (endpoint.startsWith('/api')) {
+    const baseWithoutApi = API_BASE.replace(/\/api\/?$/, '');
+    return `${baseWithoutApi}${endpoint}`;
+  }
+  return `${API_BASE}${endpoint}`;
+}
 
 async function request<T>(
   endpoint: string,
@@ -17,7 +25,7 @@ async function request<T>(
 
   let response;
   try {
-    response = await fetch(`${API_BASE}${endpoint}`, {
+    response = await fetch(getUrl(endpoint), {
       ...options,
       headers,
     });
@@ -34,7 +42,13 @@ async function request<T>(
   }
 
   if (response.status === 401) {
-    const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/register') || endpoint.startsWith('/auth/forgot-password');
+    const isAuthEndpoint =
+      endpoint.startsWith('/auth/login') ||
+      endpoint.startsWith('/api/auth/login') ||
+      endpoint.startsWith('/auth/register') ||
+      endpoint.startsWith('/api/auth/register') ||
+      endpoint.startsWith('/auth/forgot-password') ||
+      endpoint.startsWith('/api/auth/forgot-password');
     if (!isAuthEndpoint) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
@@ -62,7 +76,7 @@ export const api = {
     const token = localStorage.getItem('token');
     const headers: Record<string, string> = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;
-    const response = await fetch(`${API_BASE}${endpoint}`, { headers });
+    const response = await fetch(getUrl(endpoint), { headers });
     if (!response.ok) throw new Error('Failed to download file');
     const blob = await response.blob();
     const url = window.URL.createObjectURL(blob);

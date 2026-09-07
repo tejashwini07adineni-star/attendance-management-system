@@ -10,6 +10,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { authenticate } from './middleware/auth';
 import { setupWebSocket } from './websocket';
 import { autoExpireSessions } from './services/attendanceService';
+import { ensureClassSchedules } from './seeds/seedSchedules';
 
 // Routes
 import authRoutes from './routes/auth';
@@ -72,6 +73,9 @@ async function startServer() {
   try {
     await AppDataSource.initialize();
     console.log('📦 Database connected successfully');
+
+    // Auto-seed class schedules if missing
+    await ensureClassSchedules();
 
     server.listen(config.server.port, () => {
       console.log(`🚀 Server running on port ${config.server.port}`);

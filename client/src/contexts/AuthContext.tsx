@@ -32,7 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    const data = await api.post<{ token: string; user: User }>('/auth/login', {
+    const data = await api.post<{ token: string; user: User }>('/api/auth/login', {
       username,
       password,
     });
@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    api.post('/auth/logout').catch(() => {});
+    api.post('/api/auth/logout').catch(() => {});
     setToken(null);
     setUser(null);
     localStorage.removeItem('token');

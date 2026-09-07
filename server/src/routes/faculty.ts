@@ -4,6 +4,10 @@ import { AppDataSource } from '../config/database';
 import { Faculty, FacultyStatus } from '../models/Faculty';
 import { User, UserRole, UserStatus } from '../models/User';
 import { FacultySubject } from '../models/FacultySubject';
+import { Student, StudentStatus } from '../models/Student';
+import { Section } from '../models/Section';
+import { Subject } from '../models/Subject';
+import { ClassSchedule } from '../models/ClassSchedule';
 import { hashPassword } from '../services/authService';
 import { createAuditLog } from '../utils/audit';
 import crypto from 'crypto';
@@ -320,7 +324,142 @@ router.get('/me/subjects', authenticate, authorize('FACULTY', 'HOD'), async (req
       where: { faculty_id: faculty.id },
       relations: ['subject', 'section', 'section.department'],
     });
-    res.json(assignments);
+
+    const studentRepo = AppDataSource.getRepository(Student);
+    const assignmentsWithCount = await Promise.all(
+      assignments.map(async (a) => {
+        const enrolledCount = await studentRepo.count({
+          where: { section_id: a.section_id, status: 'ACTIVE' as any },
+        });
+        return {
+          ...a,
+          enrolledCount,
+        };
+      })
+    );
+    res.json(assignmentsWithCount);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/faculty/roster/:sectionId — Get complete student roster for an authorized section
+router.get('/roster/:sectionId', authenticate, authorize('FACULTY', 'HOD', 'ADMIN'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { sectionId } = req.params;
+    const { subjectId } = req.query;
+
+    const sectionRepo = AppDataSource.getRepository(Section);
+    const section = await sectionRepo.findOne({
+      where: { id: sectionId as string },
+      relations: ['department'],
+    });
+
+    if (!section) {
+      res.status(404).json({ error: 'Section not found.' });
+      return;
+    }
+
+    // Role-based authorization
+    if (req.user!.role === 'FACULTY') {
+      const facultyRepo = AppDataSource.getRepository(Faculty);
+      const faculty = await facultyRepo.findOne({ where: { user_id: req.user!.id } });
+      if (!faculty) {
+        res.status(404).json({ error: 'Faculty profile not found.' });
+        return;
+      }
+
+      const fsRepo = AppDataSource.getRepository(FacultySubject);
+      const schedRepo = AppDataSource.getRepository(ClassSchedule);
+
+      const isAssigned = await fsRepo.findOne({
+        where: {
+          faculty_id: faculty.id,
+          section_id: section.id,
+        },
+      });
+
+      const isScheduled = await schedRepo.findOne({
+        where: {
+          faculty_id: faculty.id,
+          section_id: section.id,
+        },
+      });
+
+      if (!isAssigned && !isScheduled) {
+        res.status(403).json({
+          error: 'You are not authorized to view the student roster for this class/section.',
+        });
+        return;
+      }
+    } else if (req.user!.role === 'HOD') {
+      const hodDeptId = await getHodDepartmentId(req.user!.id);
+      if (hodDeptId && section.department_id !== hodDeptId) {
+        res.status(403).json({
+          error: 'You are not authorized to view student rosters from another department.',
+        });
+        return;
+      }
+    }
+
+    // Load optional subject if provided
+    let subject = null;
+    if (subjectId) {
+      const subjectRepo = AppDataSource.getRepository(Subject);
+      subject = await subjectRepo.findOne({
+        where: { id: subjectId as string },
+        relations: ['department'],
+      });
+    }
+
+    // Fetch enrolled active students for this section
+    const studentRepo = AppDataSource.getRepository(Student);
+    const students = await studentRepo.find({
+      where: { section_id: section.id, status: StudentStatus.ACTIVE },
+      relations: ['department', 'section', 'user'],
+      order: { student_roll_number: 'ASC' },
+    });
+
+    const sanitizedStudents = students.map((s, index) => ({
+      index: index + 1,
+      id: s.id,
+      name: s.name,
+      username: s.user?.username || null,
+      student_roll_number: s.student_roll_number,
+      email: s.email,
+      phone: s.phone,
+      department: s.department ? { id: s.department.id, name: s.department.name, code: s.department.code } : null,
+      section: s.section ? { id: s.section.id, section_name: s.section.section_name } : null,
+      year: s.year,
+      semester: s.semester,
+      status: s.status,
+    }));
+
+    res.json({
+      section: {
+        id: section.id,
+        section_name: section.section_name,
+        year: section.year,
+        semester: section.semester,
+        department: section.department ? {
+          id: section.department.id,
+          name: section.department.name,
+          code: section.department.code,
+        } : null,
+      },
+      subject: subject ? {
+        id: subject.id,
+        subject_name: subject.subject_name,
+        subject_code: subject.subject_code,
+        department: subject.department ? {
+          id: subject.department.id,
+          name: subject.department.name,
+          code: subject.department.code,
+        } : null,
+      } : null,
+      enrolledCount: sanitizedStudents.length,
+      students: sanitizedStudents,
+    });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

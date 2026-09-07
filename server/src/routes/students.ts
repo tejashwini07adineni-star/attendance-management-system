@@ -4,6 +4,8 @@ import { AppDataSource } from '../config/database';
 import { Student, StudentStatus } from '../models/Student';
 import { User, UserRole, UserStatus } from '../models/User';
 import { Faculty } from '../models/Faculty';
+import { FacultySubject } from '../models/FacultySubject';
+import { ClassSchedule } from '../models/ClassSchedule';
 import { hashPassword } from '../services/authService';
 import { createAuditLog } from '../utils/audit';
 import crypto from 'crypto';
@@ -31,6 +33,35 @@ router.get('/', authenticate, authorize('ADMIN', 'HOD', 'FACULTY'), async (req: 
     if (req.user!.role === 'HOD') {
       const hodDeptId = await getHodDepartmentId(req.user!.id);
       if (hodDeptId) filterDeptId = hodDeptId;
+    }
+
+    if (req.user!.role === 'FACULTY') {
+      const facultyRepo = AppDataSource.getRepository(Faculty);
+      const faculty = await facultyRepo.findOne({ where: { user_id: req.user!.id } });
+      if (!faculty) { res.status(404).json({ error: 'Faculty profile not found.' }); return; }
+
+      const fsRepo = AppDataSource.getRepository(FacultySubject);
+      const schedRepo = AppDataSource.getRepository(ClassSchedule);
+
+      const assigned = await fsRepo.find({ where: { faculty_id: faculty.id } });
+      const scheduled = await schedRepo.find({ where: { faculty_id: faculty.id } });
+      const allowedSectionIds = Array.from(new Set([
+        ...assigned.map(a => a.section_id),
+        ...scheduled.map(s => s.section_id),
+      ]));
+
+      if (sectionId) {
+        if (!allowedSectionIds.includes(sectionId as string)) {
+          res.status(403).json({ error: 'You are not authorized to view students from this section.' });
+          return;
+        }
+      } else {
+        if (allowedSectionIds.length === 0) {
+          res.json({ students: [], total: 0, page: 1, totalPages: 0 });
+          return;
+        }
+        query = query.andWhere('student.section_id IN (:...allowedSectionIds)', { allowedSectionIds });
+      }
     }
 
     if (filterDeptId) query = query.andWhere('student.department_id = :filterDeptId', { filterDeptId });

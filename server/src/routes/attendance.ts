@@ -13,6 +13,7 @@ import {
   closeSession,
   getSessionStats,
 } from '../services/attendanceService';
+import { isOTPExpired } from '../utils/otp';
 
 const router = Router();
 
@@ -204,9 +205,11 @@ router.get(
         order: { start_time: 'DESC' },
       });
 
-      // Filter out expired sessions
+      // Filter out expired sessions (both session end_time and OTP expiry)
       const now = new Date();
-      const activeSessions = sessions.filter(s => new Date(s.end_time) > now);
+      const activeSessions = sessions.filter(
+        (s) => new Date(s.end_time) > now && !isOTPExpired(s.otp_expires_at)
+      );
 
       // Check if student already marked attendance for each session
       const recordRepo = AppDataSource.getRepository(AttendanceRecord);

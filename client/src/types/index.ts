@@ -92,6 +92,26 @@ export interface FacultySubject {
   subject?: Subject;
   section_id: string;
   section?: Section;
+  enrolledCount?: number;
+}
+
+export interface ClassSchedule {
+  id: string;
+  faculty_id: string;
+  subject_id: string;
+  subject?: Subject;
+  section_id: string;
+  section?: Section;
+  classroom_id: string;
+  classroom?: Classroom;
+  day_of_week: string;
+  start_time: string;
+  end_time: string;
+  period: number;
+  enrolledCount?: number;
+  hasActiveSession?: boolean;
+  activeSessionId?: string;
+  completedToday?: boolean;
 }
 
 export interface AttendanceSession {
@@ -223,8 +243,29 @@ export interface ReportSummaryResponse {
     subjectCode: string;
     section: string;
     faculty: string;
-    status: string;
     recordsCount: number;
   }[];
+}
+
+export interface RosterStudent {
+  index: number;
+  id: string;
+  name: string;
+  username?: string;
+  student_roll_number: string;
+  email?: string;
+  phone?: string;
+  department?: { id: string; name: string; code: string };
+  section?: { id: string; section_name: string };
+  year: number;
+  semester?: number;
+  status: string;
+}
+
+export interface StudentRosterResponse {
+  section: Section;
+  subject?: Subject;
+  enrolledCount: number;
+  students: RosterStudent[];
 }
 

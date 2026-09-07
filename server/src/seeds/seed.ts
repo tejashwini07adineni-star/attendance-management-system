@@ -85,13 +85,16 @@ async function seed() {
 
     // ===== CLASSROOMS =====
     const classroomRepo = AppDataSource.getRepository(Classroom);
-    // Using realistic coordinates (KL University, Vijayawada area as example)
-    const r101 = classroomRepo.create({ classroom_name: 'Room 101', building: 'Main Block', floor: '1', latitude: 16.4419, longitude: 80.6225, allowed_radius: 50 });
-    const r102 = classroomRepo.create({ classroom_name: 'Room 102', building: 'Main Block', floor: '1', latitude: 16.4420, longitude: 80.6226, allowed_radius: 50 });
-    const r201 = classroomRepo.create({ classroom_name: 'Room 201', building: 'CS Block', floor: '2', latitude: 16.4421, longitude: 80.6227, allowed_radius: 75 });
-    const r204 = classroomRepo.create({ classroom_name: 'Room 204', building: 'CS Block', floor: '2', latitude: 16.4422, longitude: 80.6228, allowed_radius: 50 });
-    const lab1 = classroomRepo.create({ classroom_name: 'Computer Lab 1', building: 'CS Block', floor: '3', latitude: 16.4423, longitude: 80.6229, allowed_radius: 100 });
-    const lab2 = classroomRepo.create({ classroom_name: 'ECE Lab', building: 'ECE Block', floor: '1', latitude: 16.4425, longitude: 80.6230, allowed_radius: 75 });
+    // Configurable campus base coordinates with realistic building offsets
+    const baseLat = parseFloat(process.env.CAMPUS_BASE_LATITUDE || '15.5043161');
+    const baseLon = parseFloat(process.env.CAMPUS_BASE_LONGITUDE || '78.3756164');
+
+    const r101 = classroomRepo.create({ classroom_name: 'Room 101', building: 'Main Block', floor: '1', latitude: Number((baseLat + 0.0000000).toFixed(7)), longitude: Number((baseLon + 0.0000000).toFixed(7)), allowed_radius: 50 });
+    const r102 = classroomRepo.create({ classroom_name: 'Room 102', building: 'Main Block', floor: '1', latitude: Number((baseLat + 0.0001000).toFixed(7)), longitude: Number((baseLon + 0.0000800).toFixed(7)), allowed_radius: 50 });
+    const r201 = classroomRepo.create({ classroom_name: 'Room 201', building: 'CS Block', floor: '2', latitude: Number((baseLat + 0.0001800).toFixed(7)), longitude: Number((baseLon + 0.0002000).toFixed(7)), allowed_radius: 75 });
+    const r204 = classroomRepo.create({ classroom_name: 'Room 204', building: 'CS Block', floor: '2', latitude: Number((baseLat + 0.0002200).toFixed(7)), longitude: Number((baseLon + 0.0002400).toFixed(7)), allowed_radius: 50 });
+    const lab1 = classroomRepo.create({ classroom_name: 'Computer Lab 1', building: 'CS Block', floor: '3', latitude: Number((baseLat + 0.0002800).toFixed(7)), longitude: Number((baseLon + 0.0002800).toFixed(7)), allowed_radius: 100 });
+    const lab2 = classroomRepo.create({ classroom_name: 'ECE Lab', building: 'ECE Block', floor: '1', latitude: Number((baseLat - 0.0001500).toFixed(7)), longitude: Number((baseLon + 0.0002500).toFixed(7)), allowed_radius: 75 });
     await classroomRepo.save([r101, r102, r201, r204, lab1, lab2]);
 
     // ===== STUDENTS =====

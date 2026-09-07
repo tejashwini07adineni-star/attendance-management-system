@@ -148,18 +148,29 @@ export default function LiveAttendancePage() {
 
   return (
     <div className="space-y-6">
-      {/* Header with LIVE indicator */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="flex items-center gap-2 px-3 py-1.5 bg-red-100 text-red-700 rounded-full text-sm font-medium">
-            <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
-            LIVE ATTENDANCE
-          </span>
+      {/* Header with LIVE indicator & Title */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="flex items-center gap-1.5 px-3 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold tracking-wide uppercase">
+              <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
+              LIVE ATTENDANCE
+            </span>
+            <span className="text-xs text-slate-500">
+              Period {session.period} • {session.classroom?.classroom_name}
+            </span>
+          </div>
+          <h1 className="text-2xl font-bold text-slate-800">
+            Attendance Live: {session.section?.section_name} — {session.subject?.subject_name}
+          </h1>
+          <p className="text-sm font-semibold text-slate-600 mt-1">
+            Present: <span className="text-slate-900 font-bold">{presentCount} / {totalStudents}</span>
+          </p>
         </div>
         <button
           onClick={handleCloseSession}
           disabled={closing}
-          className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-50"
+          className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-50 self-start md:self-auto"
         >
           {closing ? 'Closing...' : '⬛ Close Session'}
         </button>
@@ -257,58 +268,93 @@ export default function LiveAttendancePage() {
         </div>
       </div>
 
-      {/* Live Student List */}
+      {/* Live Student Roster List */}
       <div className="bg-white rounded-xl border border-slate-200 p-5">
-        <h3 className="text-lg font-semibold text-slate-800 mb-4">Student Records</h3>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-lg font-semibold text-slate-800">Student Attendance Roster</h3>
+            <p className="text-xs text-slate-500">
+              Complete student roster for section <span className="font-bold text-slate-700">{session.section?.section_name}</span> ({totalStudents} enrolled)
+            </p>
+          </div>
+          <span className="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">
+            Present: <strong className="text-slate-900">{presentCount}</strong> / {totalStudents}
+          </span>
+        </div>
+
         {stats?.records && stats.records.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-200">
-                  <th className="text-left py-3 px-3 text-slate-500 font-medium">Student</th>
-                  <th className="text-left py-3 px-3 text-slate-500 font-medium">Roll No</th>
-                  <th className="text-left py-3 px-3 text-slate-500 font-medium">Status</th>
-                  <th className="text-left py-3 px-3 text-slate-500 font-medium">Time</th>
-                  <th className="text-left py-3 px-3 text-slate-500 font-medium">Location</th>
-                  <th className="text-left py-3 px-3 text-slate-500 font-medium">Distance</th>
+                <tr className="border-b border-slate-200 text-slate-500 font-semibold text-left">
+                  <th className="py-3 px-3 w-10">#</th>
+                  <th className="py-3 px-3">Student Name</th>
+                  <th className="py-3 px-3">Username</th>
+                  <th className="py-3 px-3">Roll Number</th>
+                  <th className="py-3 px-3">Department</th>
+                  <th className="py-3 px-3">Section</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3">Time</th>
+                  <th className="py-3 px-3">Verification</th>
                 </tr>
               </thead>
-              <tbody>
-                {stats.records.map((record: AttendanceRecord) => (
-                  <tr key={record.id} className="border-b border-slate-100 hover:bg-slate-50">
-                    <td className="py-3 px-3 font-medium text-slate-700">
-                      {record.student?.name || 'Unknown'}
-                    </td>
-                    <td className="py-3 px-3 text-slate-500">
-                      {record.student?.student_roll_number || '-'}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        record.status === 'PRESENT' ? 'bg-emerald-100 text-emerald-700' :
-                        record.status === 'LATE' ? 'bg-amber-100 text-amber-700' :
-                        record.status === 'REJECTED' ? 'bg-red-100 text-red-700' :
-                        'bg-slate-100 text-slate-600'
-                      }`}>
-                        {record.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-slate-500">
-                      {new Date(record.marked_at).toLocaleTimeString()}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className={`text-xs font-medium ${
-                        record.verification_status === 'VERIFIED' ? 'text-emerald-600' : 'text-red-600'
-                      }`}>
-                        {record.verification_status === 'VERIFIED' ? '✅ Verified' :
-                         record.verification_status === 'OUTSIDE_GEOFENCE' ? '❌ Outside' :
-                         record.verification_status || '-'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-slate-500">
-                      {record.distance_from_classroom ? `${record.distance_from_classroom}m` : '-'}
-                    </td>
-                  </tr>
-                ))}
+              <tbody className="divide-y divide-slate-100">
+                {stats.records.map((record: AttendanceRecord, idx: number) => {
+                  const isAbsent = record.status === 'ABSENT';
+
+                  return (
+                    <tr key={record.id || idx} className="hover:bg-slate-50 transition-colors">
+                      <td className="py-3 px-3 text-slate-400 font-mono text-xs">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-800">
+                        {record.student?.name || 'Unknown'}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="font-mono text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded text-xs font-bold">
+                          {record.student?.user?.username || '-'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 font-mono font-medium text-slate-700">
+                        {record.student?.student_roll_number || '-'}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 text-xs font-medium">
+                        {record.student?.department?.code || record.student?.department?.name || session.subject?.department?.code || '-'}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded text-xs font-semibold border border-slate-200/60">
+                          {record.student?.section?.section_name || session.section?.section_name || '-'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-bold tracking-wide uppercase ${
+                          record.status === 'PRESENT' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' :
+                          record.status === 'LATE' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
+                          record.status === 'REJECTED' ? 'bg-red-100 text-red-800 border border-red-200' :
+                          'bg-slate-100 text-slate-600 border border-slate-200'
+                        }`}>
+                          {record.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-slate-500 text-xs">
+                        {isAbsent || !record.marked_at ? '—' : new Date(record.marked_at).toLocaleTimeString()}
+                      </td>
+                      <td className="py-3 px-3 text-xs">
+                        {isAbsent ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <span className={`font-semibold ${
+                            record.verification_status === 'VERIFIED' ? 'text-emerald-600' : 'text-red-600'
+                          }`}>
+                            {record.verification_status === 'VERIFIED' ? '✅ Verified' :
+                             record.verification_status === 'OUTSIDE_GEOFENCE' ? '❌ Outside' :
+                             record.verification_status || '-'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

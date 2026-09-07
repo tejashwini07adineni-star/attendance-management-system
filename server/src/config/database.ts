@@ -14,6 +14,7 @@ import { AttendanceCorrectionRequest } from '../models/AttendanceCorrectionReque
 import { AuditLog } from '../models/AuditLog';
 import { SystemConfig } from '../models/SystemConfig';
 import { OtpVerification } from '../models/OtpVerification';
+import { ClassSchedule } from '../models/ClassSchedule';
 
 export const AppDataSource = new DataSource({
   type: 'postgres',
@@ -39,6 +40,7 @@ export const AppDataSource = new DataSource({
     AuditLog,
     SystemConfig,
     OtpVerification,
+    ClassSchedule,
   ],
   subscribers: [],
   migrations: [],

@@ -1,17 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
-import { FacultySubject, Classroom } from '../../types';
+import { FacultySubject, Classroom, ClassSchedule } from '../../types';
 
 export default function StartAttendancePage() {
   const navigate = useNavigate();
   const [assignments, setAssignments] = useState<FacultySubject[]>([]);
+  const [todaysSchedule, setTodaysSchedule] = useState<ClassSchedule[]>([]);
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [selectedAssignment, setSelectedAssignment] = useState('');
   const [selectedClassroom, setSelectedClassroom] = useState('');
   const [period, setPeriod] = useState(1);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
+  const [startingSlotId, setStartingSlotId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -20,9 +22,31 @@ export default function StartAttendancePage() {
       api.get<Classroom[]>('/classrooms'),
     ]).then(([dash, rooms]) => {
       setAssignments(dash.assignments || []);
+      setTodaysSchedule(dash.todaysSchedule || []);
       setClassrooms(rooms);
     }).catch(console.error).finally(() => setLoading(false));
   }, []);
+
+  const handleStartScheduledAttendance = async (slot: ClassSchedule) => {
+    setStartingSlotId(slot.id);
+    setError('');
+    try {
+      const result = await api.post<any>('/attendance/sessions', {
+        subjectId: slot.subject_id,
+        sectionId: slot.section_id,
+        classroomId: slot.classroom_id,
+        period: slot.period,
+      });
+
+      navigate(`/faculty/live-attendance/${result.session.id}`, {
+        state: { otp: result.otp, session: result.session },
+      });
+    } catch (err: any) {
+      setError(err.message || 'Failed to start attendance session.');
+    } finally {
+      setStartingSlotId(null);
+    }
+  };
 
   const handleStart = async () => {
     if (!selectedAssignment || !selectedClassroom) {
@@ -64,10 +88,10 @@ export default function StartAttendancePage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-800">Start Attendance</h1>
-        <p className="text-slate-500 text-sm">Select subject, section and classroom to begin</p>
+        <p className="text-slate-500 text-sm">Launch attendance from today's schedule or configure a custom class</p>
       </div>
 
       {error && (
@@ -76,7 +100,91 @@ export default function StartAttendancePage() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+      {/* 1. Today's Scheduled Classes */}
+      {todaysSchedule.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-slate-800">Today's Scheduled Classes</h2>
+              <p className="text-xs text-slate-500">
+                1-click launch with pre-assigned classroom and section
+              </p>
+            </div>
+            <span className="px-3 py-1 bg-emerald-50 text-emerald-700 font-semibold text-xs rounded-lg border border-emerald-200 uppercase tracking-wider">
+              Recommended
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {todaysSchedule.map((slot) => (
+              <div
+                key={slot.id}
+                className="bg-slate-50 rounded-xl border border-slate-200 p-5 flex flex-col justify-between hover:border-indigo-300 hover:shadow-md transition-all"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="px-3 py-1 bg-indigo-100 text-indigo-800 rounded-lg text-xs font-bold tracking-wide">
+                      ⏰ {slot.start_time}–{slot.end_time} • Period {slot.period}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-600 bg-white px-2.5 py-1 rounded-md border border-slate-200">
+                      👥 {slot.enrolledCount ?? 0} students
+                    </span>
+                  </div>
+
+                  <div>
+                    <h3 className="font-bold text-slate-800 text-lg">
+                      {slot.subject?.subject_name}
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Code: {slot.subject?.subject_code}
+                    </p>
+                  </div>
+
+                  <div className="bg-white rounded-lg p-3 border border-slate-100 space-y-1 text-sm text-slate-600">
+                    <p>
+                      <span className="font-semibold text-slate-700">Section:</span> {slot.section?.section_name}
+                    </p>
+                    <p>
+                      <span className="font-semibold text-slate-700">Classroom:</span> {slot.classroom?.classroom_name} ({slot.classroom?.building || 'Main Block'})
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-4 mt-4 border-t border-slate-200">
+                  {slot.hasActiveSession ? (
+                    <button
+                      onClick={() => navigate(`/faculty/live-attendance/${slot.activeSessionId}`)}
+                      className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow-md flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <span className="w-2.5 h-2.5 bg-white rounded-full animate-pulse"></span>
+                      LIVE NOW — VIEW ATTENDANCE
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleStartScheduledAttendance(slot)}
+                      disabled={startingSlotId === slot.id}
+                      className="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-xl text-sm shadow-md shadow-emerald-600/20 hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {startingSlotId === slot.id ? (
+                        <span>Starting Attendance...</span>
+                      ) : (
+                        <span>▶ START ATTENDANCE</span>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 2. Custom / Substitute Attendance Form */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">Custom / Substitute Attendance</h2>
+          <p className="text-xs text-slate-500">For unscheduled classes, substitute lectures, or changing rooms manually</p>
+        </div>
         {/* Subject/Section Selection */}
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-2">
@@ -107,10 +215,12 @@ export default function StartAttendancePage() {
                 }`}>
                   {a.subject?.subject_code?.slice(0, 2)}
                 </div>
-                <div>
-                  <p className="font-medium text-slate-800">{a.subject?.subject_name}</p>
-                  <p className="text-xs text-slate-500">
-                    {a.section?.section_name} • {a.subject?.subject_code}
+                <div className="flex-1">
+                  <p className="font-semibold text-slate-800">
+                    {a.subject?.subject_name} — Section: {a.section?.section_name} — {a.enrolledCount ?? 0} enrolled students
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {a.subject?.subject_code} • {a.section?.department?.name || 'Department'} • Year {a.section?.year || 2}
                   </p>
                 </div>
               </label>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Html5QrcodeScanner } from 'html5-qrcode';
 import { api } from '../../services/api';
@@ -20,23 +20,122 @@ export default function MarkAttendancePage() {
   const [locationStatus, setLocationStatus] = useState<'idle' | 'requesting' | 'granted' | 'denied' | 'error'>('idle');
   const [location, setLocation] = useState<{ lat: number; lon: number; accuracy: number } | null>(null);
   const [error, setError] = useState('');
+  const [studentInfo, setStudentInfo] = useState<{
+    name: string;
+    username: string;
+    rollNumber: string;
+    sectionName: string;
+    departmentName?: string;
+  } | null>(null);
+  const [crossSectionError, setCrossSectionError] = useState<string | null>(null);
+
+  // Load student profile information
+  useEffect(() => {
+    api.get<any>('/dashboard/student')
+      .then((data) => {
+        if (data?.student) {
+          const storedUser = localStorage.getItem('user');
+          const fallbackUsername = storedUser ? JSON.parse(storedUser).username : '';
+          setStudentInfo({
+            name: data.student.name,
+            username: data.student.user?.username || fallbackUsername,
+            rollNumber: data.student.student_roll_number,
+            sectionName: data.student.section?.section_name || 'Unassigned',
+            departmentName: data.student.department?.code || data.student.department?.name,
+          });
+        }
+      })
+      .catch((err) => console.error('Failed to load student info:', err));
+  }, []);
 
   // Fetch active sessions
-  useEffect(() => {
-    api.get<AttendanceSession[]>('/attendance/active')
-      .then((data) => {
-        const availableSessions = data.filter(s => !s.alreadyMarked);
-        setSessions(availableSessions);
-        
+  const fetchActiveSessions = useCallback(async (isInitial = false) => {
+    try {
+      const data = await api.get<AttendanceSession[]>('/attendance/active');
+      const availableSessions = data.filter(s => !s.alreadyMarked);
+      setSessions(availableSessions);
+
+      setSelectedSession((prevSelected) => {
         // Auto-select session from URL if present
         if (urlSessionId) {
           const matched = availableSessions.find(s => s.id === urlSessionId);
-          if (matched) setSelectedSession(matched);
+          if (matched) return matched;
         }
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+
+        // If a session was already selected, update it to latest data or deselect if no longer active/valid
+        if (prevSelected) {
+          const stillActive = availableSessions.find(s => s.id === prevSelected.id);
+          if (stillActive) return stillActive;
+          return null;
+        }
+
+        // Auto-select if there is only 1 active session available
+        if (availableSessions.length === 1) {
+          return availableSessions[0];
+        }
+
+        return null;
+      });
+    } catch (err) {
+      console.error('Failed to fetch active sessions:', err);
+    } finally {
+      if (isInitial) setLoading(false);
+    }
   }, [urlSessionId]);
+
+  // Initial load, periodic polling, and window focus/visibility reload
+  useEffect(() => {
+    fetchActiveSessions(true);
+
+    // Lightweight polling every 3 seconds to keep sessions fresh and discard expired sessions
+    const interval = setInterval(() => {
+      fetchActiveSessions(false);
+    }, 3000);
+
+    // Refresh immediately when tab becomes visible or focused
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchActiveSessions(false);
+      }
+    };
+    const handleFocus = () => {
+      fetchActiveSessions(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [fetchActiveSessions]);
+
+  // Check cross-section session if provided in URL parameter
+  useEffect(() => {
+    if (urlSessionId && !loading && studentInfo) {
+      const found = sessions.find((s) => s.id === urlSessionId);
+      if (!found) {
+        api.get<{ session: AttendanceSession }>(`/attendance/sessions/${urlSessionId}`)
+          .then((res) => {
+            const s = res.session;
+            if (s) {
+              const sessionSec = s.section?.section_name || 'another section';
+              const studentSec = studentInfo.sectionName;
+              if (sessionSec !== studentSec) {
+                setCrossSectionError(
+                  `Section mismatch: You are registered in Section ${studentSec}, but this attendance session is for Section ${sessionSec} (${s.subject?.subject_name}). You can only mark attendance for your registered section.`
+                );
+              }
+            }
+          })
+          .catch(() => {});
+      } else {
+        setCrossSectionError(null);
+      }
+    }
+  }, [urlSessionId, loading, sessions, studentInfo]);
 
   // QR Scanner Initialization
   useEffect(() => {
@@ -56,8 +155,30 @@ export default function MarkAttendancePage() {
             if (foundSession) {
               setSelectedSession(foundSession);
               setQrToken(scannedToken);
+              setCrossSectionError(null);
+              setError('');
             } else {
-               setError('The scanned QR code is for a session that is not available to you.');
+              api.get<{ session: AttendanceSession }>(`/attendance/sessions/${scannedSession}`)
+                .then((res) => {
+                  const s = res.session;
+                  if (s && studentInfo) {
+                    const sessionSec = s.section?.section_name || 'another section';
+                    const studentSec = studentInfo.sectionName;
+                    if (sessionSec !== studentSec) {
+                      setCrossSectionError(
+                        `Section mismatch: You are registered in Section ${studentSec}, but this attendance session is for Section ${sessionSec} (${s.subject?.subject_name}). You can only mark attendance for your registered section.`
+                      );
+                      setError('');
+                    } else {
+                      setError('This attendance session is no longer active.');
+                    }
+                  } else {
+                    setError('The scanned attendance session is not active or available.');
+                  }
+                })
+                .catch(() => {
+                  setError('The scanned attendance session could not be verified.');
+                });
             }
           }
           scanner.clear();
@@ -71,7 +192,7 @@ export default function MarkAttendancePage() {
         scanner.clear().catch(() => {});
       };
     }
-  }, [scanning, sessions]);
+  }, [scanning, sessions, studentInfo]);
 
   // Handle OTP input
   const handleOTPChange = (index: number, value: string) => {
@@ -176,6 +297,9 @@ export default function MarkAttendancePage() {
         accuracy: location.accuracy,
       });
       setResult(data);
+      if (data.success) {
+        fetchActiveSessions(false);
+      }
     } catch (err: any) {
       try {
         // The error might contain structured data
@@ -272,7 +396,14 @@ export default function MarkAttendancePage() {
           )}
 
           <button
-            onClick={() => { setResult(null); setOtp(['', '', '', '', '', '']); setSelectedSession(null); setLocation(null); setLocationStatus('idle'); }}
+            onClick={() => {
+              setResult(null);
+              setOtp(['', '', '', '', '', '']);
+              setSelectedSession(null);
+              setLocation(null);
+              setLocationStatus('idle');
+              fetchActiveSessions(false);
+            }}
             className="mt-6 px-6 py-2 bg-slate-800 text-white rounded-xl text-sm font-medium"
           >
             Back
@@ -289,13 +420,51 @@ export default function MarkAttendancePage() {
         <p className="text-slate-500 text-sm">Enter OTP and verify your location</p>
       </div>
 
+      {/* Student Profile Context Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="font-bold text-slate-800 text-base">{studentInfo?.name || 'Loading profile...'}</h2>
+            {studentInfo?.username && (
+              <span className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 font-mono font-bold rounded text-xs">
+                @{studentInfo.username}
+              </span>
+            )}
+          </div>
+          <span className="inline-block px-3 py-1 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg text-xs font-bold uppercase">
+            Section: {studentInfo?.sectionName || '-'}
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-xs text-slate-500 border-t border-slate-100 pt-2">
+          <span>
+            Roll No: <strong className="text-slate-800 font-mono">{studentInfo?.rollNumber || '-'}</strong>
+          </span>
+          <span>
+            Dept: <strong className="text-slate-800">{studentInfo?.departmentName || '-'}</strong>
+          </span>
+        </div>
+      </div>
+
+      {/* Cross Section Error */}
+      {crossSectionError && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-800 text-sm">
+          <div className="flex items-start gap-2">
+            <span className="text-lg">🚫</span>
+            <div>
+              <p className="font-semibold">Section Notice</p>
+              <p className="mt-0.5">{crossSectionError}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Active Sessions */}
       {sessions.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
           <p className="text-4xl mb-3">📭</p>
-          <p className="text-slate-500 font-medium">No Active Sessions</p>
-          <p className="text-sm text-slate-400 mt-1">
-            There are no attendance sessions active for your section right now.
+          <p className="text-slate-700 font-semibold text-base">No Active Sessions</p>
+          <p className="text-sm text-slate-500 mt-2">
+            No active attendance sessions for Section {studentInfo?.sectionName || 'your section'}. Please wait for your faculty to start attendance for your section.
           </p>
         </div>
       ) : (

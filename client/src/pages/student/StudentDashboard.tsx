@@ -36,18 +36,34 @@ export default function StudentDashboard() {
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Student Profile Card */}
       <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 rounded-2xl p-6 text-white shadow-xl">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center text-2xl font-bold">
-            {student?.name?.[0]}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center text-2xl font-bold shadow-inner">
+              {student?.name?.[0]}
+            </div>
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <h1 className="text-xl font-bold">{student?.name}</h1>
+                <span className="px-2.5 py-0.5 bg-white/20 text-white rounded-md text-xs font-mono font-bold">
+                  @{student?.user?.username || (localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')!).username : '')}
+                </span>
+              </div>
+              <p className="text-indigo-100 text-sm font-medium">
+                Roll Number: <span className="font-mono font-bold text-white">{student?.student_roll_number}</span>
+              </p>
+              <p className="text-indigo-200 text-xs mt-0.5">
+                Department: <span className="font-semibold text-white">{student?.department?.name} ({student?.department?.code})</span>
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-bold">{student?.name}</h1>
-            <p className="text-indigo-200 text-sm">
-              {student?.student_roll_number} • {student?.department?.name}
-            </p>
-            <p className="text-indigo-200 text-xs">
-              Year {student?.year} • {student?.section?.section_name}
-            </p>
+
+          <div className="flex sm:flex-col items-start sm:items-end justify-between border-t sm:border-t-0 border-white/10 pt-3 sm:pt-0">
+            <span className="px-3 py-1 bg-white/20 backdrop-blur-sm text-white rounded-lg text-xs font-bold uppercase tracking-wider">
+              Section: {student?.section?.section_name}
+            </span>
+            <span className="text-xs text-indigo-200 mt-1">
+              Year {student?.year} • Sem {student?.semester || 1}
+            </span>
           </div>
         </div>
       </div>

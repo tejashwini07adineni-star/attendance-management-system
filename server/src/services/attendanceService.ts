@@ -183,6 +183,7 @@ export async function markAttendance(
   // 1. Get student profile from user_id
   const student = await studentRepo.findOne({
     where: { user_id: params.studentUserId },
+    relations: ['section'],
   });
 
   if (!student) {
@@ -196,7 +197,7 @@ export async function markAttendance(
   // 2. Get the attendance session
   const session = await sessionRepo.findOne({
     where: { id: params.sessionId },
-    relations: ['classroom'],
+    relations: ['classroom', 'section', 'subject'],
   });
 
   if (!session) {
@@ -229,17 +230,26 @@ export async function markAttendance(
 
   // 5. Does the student belong to the correct section?
   if (student.section_id !== session.section_id) {
+    const studentSec = student.section?.section_name || 'your section';
+    const sessionSec = session.section?.section_name || 'another section';
+    const subjectName = session.subject?.subject_name ? ` (${session.subject.subject_name})` : '';
+
     await createAuditLog({
       userId: params.studentUserId,
       action: 'ATTENDANCE_REJECTED',
       entityType: 'attendance_record',
       ipAddress: params.ipAddress,
-      details: { reason: 'Wrong section', sessionId: params.sessionId },
+      details: {
+        reason: 'Wrong section',
+        studentSection: studentSec,
+        sessionSection: sessionSec,
+        sessionId: params.sessionId,
+      },
     });
     return {
       success: false,
       status: AttendanceStatus.REJECTED,
-      message: 'You are not enrolled in the section for this attendance session.',
+      message: `Section mismatch: You are registered in Section ${studentSec}, but this session is for Section ${sessionSec}${subjectName}. You can only mark attendance for your registered section.`,
     };
   }
 
@@ -493,12 +503,13 @@ export async function getSessionStats(sessionId: string): Promise<{
 
   const records = await recordRepo.find({
     where: { session_id: sessionId },
-    relations: ['student'],
+    relations: ['student', 'student.user', 'student.department', 'student.section'],
     order: { marked_at: 'DESC' },
   });
 
   const allStudents = await studentRepo.find({
     where: { section_id: session.section_id },
+    relations: ['user', 'department', 'section'],
     order: { student_roll_number: 'ASC' },
   });
 
@@ -516,22 +527,49 @@ export async function getSessionStats(sessionId: string): Promise<{
     (r) => r.status === AttendanceStatus.REJECTED
   ).length;
 
+  const sanitizeStudent = (s: Student) => ({
+    id: s.id,
+    user_id: s.user_id,
+    student_roll_number: s.student_roll_number,
+    name: s.name,
+    email: s.email,
+    phone: s.phone,
+    department_id: s.department_id,
+    department: s.department ? { id: s.department.id, name: s.department.name, code: s.department.code } : undefined,
+    section_id: s.section_id,
+    section: s.section ? { id: s.section.id, section_name: s.section.section_name } : undefined,
+    year: s.year,
+    semester: s.semester,
+    status: s.status,
+    user: s.user ? {
+      id: s.user.id,
+      username: s.user.username,
+      role: s.user.role,
+      status: s.user.status,
+    } : undefined,
+  } as unknown as Student);
+
   const combinedRecords: AttendanceRecord[] = allStudents.map(student => {
     const existing = records.find(r => r.student_id === student.id);
-    if (existing) return existing;
+    if (existing) {
+      return {
+        ...existing,
+        student: sanitizeStudent(existing.student || student),
+      } as AttendanceRecord;
+    }
 
     return {
       id: `absent-${student.id}`,
       student_id: student.id,
       session_id: sessionId,
-      status: 'ABSENT' as AttendanceStatus,
-      marked_at: session.start_time,
-      latitude: 0,
-      longitude: 0,
-      location_accuracy: 0,
-      distance_from_classroom: 0,
-      verification_status: 'UNVERIFIED',
-      student,
+      status: AttendanceStatus.ABSENT,
+      marked_at: null as any,
+      latitude: null as any,
+      longitude: null as any,
+      location_accuracy: null as any,
+      distance_from_classroom: null as any,
+      verification_status: '-',
+      student: sanitizeStudent(student),
     } as unknown as AttendanceRecord;
   });
 
